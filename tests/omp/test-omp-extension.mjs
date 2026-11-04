@@ -87,9 +87,8 @@ test('OMP factory registers exactly the live lifecycle hooks and runs none durin
     'session_start',
     'session_compact',
     'context',
-    'agent_end',
   ]);
-  for (const event of ['session_start', 'session_compact', 'context', 'agent_end']) {
+  for (const event of ['session_start', 'session_compact', 'context']) {
     assert.equal(host.handlers.get(event).length, 1, `expected one ${event} handler`);
   }
   assert.equal(host.handlers.has('resources_discover'), false);
@@ -135,7 +134,7 @@ test('session_start injects the OMP bootstrap with native mapping', async () => 
   assert.doesNotMatch(bootstrapText, /pi-subagents/);
 });
 
-test('OMP bootstrap deduplicates markers and disarms after agent_end', async () => {
+test('OMP bootstrap deduplicates markers', async () => {
   const host = await loadExtension();
   const context = firstHandler(host.handlers, 'context');
   const messages = [{ role: 'user', content: [{ type: 'text', text: 'Continue' }], timestamp: 1 }];
@@ -158,10 +157,36 @@ test('OMP bootstrap deduplicates markers and disarms after agent_end', async () 
     messages: [{ role: 'assistant', content: [{ type: 'text', text: `Already loaded: ${bootstrapMarker}` }] }],
   }, {});
   assert.equal(multipartMarker, undefined);
+});
 
-  await host.invoke('agent_end', { type: 'agent_end', messages: [] }, {});
-  const afterEnd = await host.invoke('context', { type: 'context', messages }, {});
-  assert.equal(afterEnd, undefined);
+// OMP's context replacements are not written to session history and agent_end
+// fires after every run, so every provider request of every prompt in the
+// session must carry the bootstrap (upstream #2083 for Pi).
+test('every provider request of every prompt in an OMP session carries the bootstrap', async () => {
+  const host = await loadExtension();
+  const context = firstHandler(host.handlers, 'context');
+  const emit = async (event, payload) => {
+    for (const handler of host.handlers.get(event) ?? []) await handler({ type: event, ...payload }, {});
+  };
+
+  await emit('session_start', { reason: 'startup' });
+
+  const history = [];
+  for (const [promptIndex, providerRequests] of [1, 2, 1].entries()) {
+    history.push({ role: 'user', content: [{ type: 'text', text: `prompt ${promptIndex + 1}` }], timestamp: promptIndex });
+    await emit('agent_start', {});
+    for (let request = 1; request <= providerRequests; request += 1) {
+      await emit('turn_start', {});
+      const result = await context({ type: 'context', messages: structuredClone(history) }, {});
+      const label = `prompt ${promptIndex + 1}, provider request ${request}`;
+      assert.ok(result, `${label}: bootstrap missing`);
+      assert.equal(result.messages.length, history.length + 1, `${label}: expected exactly one bootstrap message`);
+      assert.match(textOf(result.messages[0]), new RegExp(bootstrapMarker), `${label}: bootstrap not first`);
+      history.push({ role: 'assistant', content: [{ type: 'text', text: 'ok' }], timestamp: promptIndex });
+      await emit('turn_end', {});
+    }
+    await emit('agent_end', { messages: [], isTerminal: true, yielded: true });
+  }
 });
 
 test('session_compact re-arms injection after all leading compaction summaries', async () => {

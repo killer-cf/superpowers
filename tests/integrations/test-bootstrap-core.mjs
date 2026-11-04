@@ -75,7 +75,6 @@ test('arm injects one wrapped user message, strips frontmatter, and caches succe
     assert.doesNotMatch(bootstrapText, /description: fixture/);
 
     await unlink(fixture.absolutePath);
-    fixture.controller.disarm();
     fixture.controller.arm();
     const second = fixture.controller.inject(originalMessages);
     assert.ok(second);

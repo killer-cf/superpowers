@@ -20,7 +20,6 @@ export interface BootstrapControllerConfig {
 
 export interface BootstrapController<Message = unknown> {
   arm(): void;
-  disarm(): void;
   inject(messages: Message[]): { messages: Message[] } | undefined;
 }
 
@@ -98,9 +97,6 @@ export function createBootstrapController<Message = unknown>(
   return {
     arm() {
       armed = true;
-    },
-    disarm() {
-      armed = false;
     },
     inject,
   };

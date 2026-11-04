@@ -55,12 +55,12 @@ test('OMP install guide documents install, diagnostics, and removal commands', a
 test('OMP install guide records verification without asserting a version floor', async () => {
   const guide = await readRepoFile('.omp/INSTALL.md');
 
-  assert.match(guide, /verified with OMP `?18\.1\.18`?/i);
+  assert.match(guide, /verified with OMP `?\d+\.\d+\.\d+`?/i);
   for (const forbidden of [
-    /OMP\s*>=\s*18\.1\.18/i,
-    /18\.1\.18\+/i,
-    /18\.1\.18\s+(?:or newer|or later|and above)/i,
-    /OMP[^\n]*(?:minimum|at least)[^\n]*18\.1\.18/i,
+    /OMP\s*>=\s*\d+\.\d+\.\d+/i,
+    /\d+\.\d+\.\d+`?\+/i,
+    /\d+\.\d+\.\d+`?\s+(?:or newer|or later|and above)/i,
+    /OMP[^\n]*(?:minimum|at least)[^\n]*\d+\.\d+\.\d+/i,
   ]) {
     assert.doesNotMatch(guide, forbidden);
   }
