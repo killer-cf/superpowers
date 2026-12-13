@@ -23,10 +23,11 @@ export default function superpowersOmpExtension(omp: ExtensionAPI) {
     },
   });
 
-  omp.on("session_start", async () => controller.arm());
-  omp.on("session_compact", async () => controller.arm());
+  omp.on("session_start", async () => controller.refresh());
+  omp.on("session_compact", async () => controller.refresh());
   // OMP's context replacements are not written to session history, so every
-  // provider request needs the bootstrap again; never disarm on agent_end.
+  // provider request needs the bootstrap again, including before session_start
+  // when the extension is hot-loaded into a running session.
   omp.on("context", async (event: ContextEvent) => controller.inject(event.messages));
 }
 

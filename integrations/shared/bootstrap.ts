@@ -19,7 +19,8 @@ export interface BootstrapControllerConfig {
 }
 
 export interface BootstrapController<Message = unknown> {
-  arm(): void;
+  /** Starts a new session segment (session start or compaction): the bootstrap gets a fresh timestamp. */
+  refresh(): void;
   inject(messages: Message[]): { messages: Message[] } | undefined;
 }
 
@@ -27,7 +28,9 @@ export function createBootstrapController<Message = unknown>(
   config: BootstrapControllerConfig,
 ): BootstrapController<Message> {
   const bootstrapSkillPath = resolve(config.bootstrapSkillPath);
-  let armed = false;
+  // One timestamp per session segment: a fresh value on every provider request
+  // makes some hosts treat the message as new and breaks prompt caching (upstream #2714).
+  let timestamp = Date.now();
   let cachedBootstrap: string | null | undefined;
 
   function getBootstrap(): string | null {
@@ -66,7 +69,7 @@ export function createBootstrapController<Message = unknown>(
   }
 
   function inject(messages: Message[]): { messages: Message[] } | undefined {
-    if (!armed || messages.some(containsMarker)) return undefined;
+    if (messages.some(containsMarker)) return undefined;
 
     const bootstrap = getBootstrap();
     if (bootstrap === null) return undefined;
@@ -83,7 +86,7 @@ export function createBootstrapController<Message = unknown>(
     const bootstrapMessage = {
       role: "user",
       content: [{ type: "text", text: bootstrap }],
-      timestamp: Date.now(),
+      timestamp,
     } as Message;
     return {
       messages: [
@@ -95,8 +98,8 @@ export function createBootstrapController<Message = unknown>(
   }
 
   return {
-    arm() {
-      armed = true;
+    refresh() {
+      timestamp = Date.now();
     },
     inject,
   };

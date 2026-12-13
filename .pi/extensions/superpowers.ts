@@ -33,8 +33,8 @@ export default function superpowersPiExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.on("session_start", async () => controller.arm());
-	pi.on("session_compact", async () => controller.arm());
+	pi.on("session_start", async () => controller.refresh());
+	pi.on("session_compact", async () => controller.refresh());
 	// Messages returned from a context handler are sent to the provider but never
 	// written to session history, so the bootstrap has to be injected into every
 	// provider request, on every prompt, for the whole session.

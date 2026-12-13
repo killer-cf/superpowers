@@ -113,7 +113,9 @@ test('session_start injects the OMP bootstrap with native mapping', async () => 
   const context = firstHandler(host.handlers, 'context');
 
   const messages = [{ role: 'user', content: [{ type: 'text', text: 'Let us make a react todo list' }], timestamp: 1 }];
-  assert.equal(await context({ type: 'context', messages }, {}), undefined);
+  const hotLoaded = await context({ type: 'context', messages }, {});
+  assert.ok(hotLoaded, 'a hot-loaded extension injects before session_start');
+  assert.match(textOf(hotLoaded.messages[0]), new RegExp(bootstrapMarker));
 
   await host.invoke('session_start', { type: 'session_start', reason: 'startup' }, {});
   const result = await host.invoke('context', { type: 'context', messages }, {});
@@ -189,7 +191,30 @@ test('every provider request of every prompt in an OMP session carries the boots
   }
 });
 
-test('session_compact re-arms injection after all leading compaction summaries', async () => {
+// A fresh timestamp per provider request makes the bootstrap look new and
+// breaks prompt caching (upstream #2714 for Pi).
+test('OMP bootstrap timestamp is stable per session segment and refreshes on start and compaction', async () => {
+  const host = await loadExtension();
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'Continue' }], timestamp: 1 }];
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const stamp = async () => (await host.invoke('context', { type: 'context', messages }, {})).messages[0].timestamp;
+
+  await host.invoke('session_start', { type: 'session_start', reason: 'startup' }, {});
+  const started = await stamp();
+  await tick();
+  assert.equal(await stamp(), started, 'stable across requests');
+
+  await host.invoke('session_compact', { type: 'session_compact', compactionEntry: {}, fromExtension: false }, {});
+  const compacted = await stamp();
+  assert.ok(compacted > started, 'refreshed by session_compact');
+  await tick();
+  assert.equal(await stamp(), compacted, 'stable after compaction');
+
+  await host.invoke('session_start', { type: 'session_start', reason: 'new' }, {});
+  assert.ok((await stamp()) > compacted, 'refreshed by session_start');
+});
+
+test('session_compact injection follows all leading compaction summaries', async () => {
   const host = await loadExtension();
   const firstSummary = { role: 'compactionSummary', summary: 'Prior work summary', timestamp: 1 };
   const secondSummary = { role: 'compactionSummary', summary: 'Latest work summary', timestamp: 2 };

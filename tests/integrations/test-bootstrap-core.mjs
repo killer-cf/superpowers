@@ -38,18 +38,16 @@ function textOf(message) {
     .join('\n');
 }
 
-test('arm injects one wrapped user message, strips frontmatter, and caches successful content', async () => {
+test('inject adds one wrapped user message, strips frontmatter, and caches successful content', async () => {
   const fixture = await makeFixture();
   try {
     const original = { role: 'user', content: 'Continue the task', timestamp: 1 };
     const originalMessages = [original];
 
-    assert.equal(fixture.controller.inject(originalMessages), undefined);
-
-    fixture.controller.arm();
     const before = Date.now();
-    const first = fixture.controller.inject(originalMessages);
+    fixture.controller.refresh();
     const after = Date.now();
+    const first = fixture.controller.inject(originalMessages);
 
     assert.ok(first);
     assert.notEqual(first.messages, originalMessages);
@@ -75,7 +73,6 @@ test('arm injects one wrapped user message, strips frontmatter, and caches succe
     assert.doesNotMatch(bootstrapText, /description: fixture/);
 
     await unlink(fixture.absolutePath);
-    fixture.controller.arm();
     const second = fixture.controller.inject(originalMessages);
     assert.ok(second);
     assert.equal(textOf(second.messages[0]), bootstrapText);
@@ -85,11 +82,24 @@ test('arm injects one wrapped user message, strips frontmatter, and caches succe
   }
 });
 
+test('timestamp stays fixed across injections until refresh', async () => {
+  const fixture = await makeFixture();
+  try {
+    const messages = [{ role: 'user', content: 'Continue' }];
+    const first = fixture.controller.inject(messages).messages[0].timestamp;
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(fixture.controller.inject(messages).messages[0].timestamp, first);
+
+    fixture.controller.refresh();
+    assert.ok(fixture.controller.inject(messages).messages[0].timestamp > first);
+  } finally {
+    await fixture.cleanup();
+  }
+});
+
 test('existing markers in string or multipart text content suppress injection', async () => {
   const fixture = await makeFixture();
   try {
-    fixture.controller.arm();
-
     const stringMessage = { role: 'user', content: `Already loaded: ${marker}` };
     assert.equal(fixture.controller.inject([stringMessage]), undefined);
 
@@ -117,7 +127,6 @@ test('existing markers in string or multipart text content suppress injection', 
 test('injection follows all leading compaction summaries and preserves message order and identity', async () => {
   const fixture = await makeFixture();
   try {
-    fixture.controller.arm();
     const firstSummary = { role: 'compactionSummary', summary: 'First summary' };
     const secondSummary = { role: 'compactionSummary', summary: 'Second summary' };
     const user = { role: 'user', content: 'Continue' };
@@ -148,8 +157,6 @@ test('read failure fails soft and reports one structured diagnostic without retr
     reportDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
   });
   try {
-    fixture.controller.arm();
-
     assert.equal(fixture.controller.inject([]), undefined);
     assert.equal(diagnostics.length, 1);
     assert.deepEqual(diagnostics[0], {
@@ -179,8 +186,6 @@ test('throwing diagnostic callback does not escape injection or cause a retry', 
     },
   });
   try {
-    fixture.controller.arm();
-
     assert.equal(fixture.controller.inject([]), undefined);
     assert.equal(fixture.controller.inject([]), undefined);
     assert.equal(callbackCalls, 1);
